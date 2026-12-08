@@ -1,0 +1,21 @@
+{
+  "name": "arena-kartu",
+  "version": "1.0.0",
+  "description": "Arena Kartu - game kartu, dibungkus jadi aplikasi Android dengan mode beda HP lewat WiFi/hotspot",
+  "scripts": {
+    "android:prepare": "node scripts/prepare-android.js",
+    "test:e2e": "python3 test/e2e.py"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@capacitor/android": "6.2.1",
+    "@capacitor/cli": "6.2.1",
+    "@capacitor/core": "6.2.1"
+  },
+  "devDependencies": {
+    "ws": "^8.23.1"
+  },
+  "private": true
+}

@@ -1,0 +1,13 @@
+{
+  "appId": "com.arenakartu.app",
+  "appName": "Arena Kartu",
+  "webDir": "www",
+  "backgroundColor": "#12332c",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true
+  }
+}

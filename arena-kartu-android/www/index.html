@@ -1,0 +1,1321 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#12332c">
+<title>Arena Kartu</title>
+<style>
+@font-face{font-family:'Barlow Condensed'; font-style:normal; font-weight:500; font-display:swap; src:url('fonts/barlow-condensed-latin-500-normal.woff2') format('woff2')}
+@font-face{font-family:'Barlow Condensed'; font-style:normal; font-weight:600; font-display:swap; src:url('fonts/barlow-condensed-latin-600-normal.woff2') format('woff2')}
+@font-face{font-family:'Barlow Condensed'; font-style:normal; font-weight:700; font-display:swap; src:url('fonts/barlow-condensed-latin-700-normal.woff2') format('woff2')}
+@font-face{font-family:'Inter'; font-style:normal; font-weight:400; font-display:swap; src:url('fonts/inter-latin-400-normal.woff2') format('woff2')}
+@font-face{font-family:'Inter'; font-style:normal; font-weight:500; font-display:swap; src:url('fonts/inter-latin-500-normal.woff2') format('woff2')}
+@font-face{font-family:'Inter'; font-style:normal; font-weight:600; font-display:swap; src:url('fonts/inter-latin-600-normal.woff2') format('woff2')}
+
+/* Layout: satu layar portrait ala game HP. Atas ke bawah: bar lawan, 2 baris petak lawan (efek, monster),
+   bar aksi, 2 baris petak kamu (monster, efek), bar kamu, ticker log, tangan. Meja hijau, kartu gading, aksen kuningan. */
+:root{
+  --felt:#12332c; --felt-2:#18423a; --zone:#0e2923; --line:#2f6e5e;
+  --ink:#f3efe2; --muted:#9dbbb0; --brass:#d9a441; --brass-ink:#2a1d05;
+  --card:#f4efdf; --card-ink:#1d2a26;
+  --c-monster:#c98a2b; --c-monster-ink:#2a1a02;
+  --c-fusion:#3f66b0; --c-spell:#1c7c70; --c-equip:#4a8a3a; --c-trap:#b84a6e;
+  --atk:#9a2a1c; --def:#1d52a0;
+  --foe:#d97f8c; --danger:#ef6a5a; --ok:#7bd69b;
+  --display:'Barlow Condensed','Arial Narrow',sans-serif;
+  --body:'Inter',system-ui,-apple-system,sans-serif;
+  color-scheme: dark;
+}
+html,body{height:100%}
+body{
+  box-sizing:border-box; background:var(--felt); color:var(--ink); font-family:var(--body);
+  padding-block:8px;
+  padding-left:max(16px, env(safe-area-inset-left, 0px));
+  padding-right:max(16px, env(safe-area-inset-right, 0px));
+  -webkit-tap-highlight-color:transparent;
+}
+#app{height:100%}
+.app{height:100%; min-height:600px; max-width:520px; margin:0 auto; display:flex; flex-direction:column; gap:6px; min-width:0}
+button{font:inherit; color:inherit}
+[data-a]{cursor:pointer}
+:focus-visible{outline:2px solid var(--ink); outline-offset:2px}
+
+/* bar LP */
+.bar{flex:none; display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"who act" "lp meter"; align-items:center; column-gap:10px; row-gap:2px}
+.who{grid-area:who; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font:600 11px var(--display); letter-spacing:.03em; text-transform:uppercase; color:var(--muted)}
+.who b{color:var(--ink); font-weight:700}
+.act{grid-area:act; display:flex; gap:6px}
+.lpwrap{grid-column:1 / -1; display:flex; align-items:center; gap:10px}
+.lp{position:relative; flex:none; display:flex; align-items:baseline; gap:4px; font-family:var(--display)}
+.lp-n{font-size:28px; font-weight:700; line-height:1; font-variant-numeric:tabular-nums; min-width:3.1ch}
+.lp-l{font-size:12px; color:var(--muted); letter-spacing:.1em}
+.meter{flex:1; height:6px; border-radius:3px; background:rgba(0,0,0,.4); overflow:hidden}
+.meter i{display:block; height:100%; background:var(--brass); transition:width .5s}
+.foe .meter i{background:var(--foe)}
+.delta{position:absolute; left:100%; top:-6px; margin-left:6px; font:700 22px var(--display); animation:rise 1.3s ease-out forwards; pointer-events:none; white-space:nowrap}
+.delta.neg{color:var(--danger)} .delta.pos{color:var(--ok)}
+@keyframes rise{from{opacity:1; transform:translateY(0)} to{opacity:0; transform:translateY(-18px)}}
+
+/* papan */
+.board{flex:1; min-height:0; display:flex; flex-direction:column; gap:6px}
+.row{flex:1; min-height:0; display:flex; align-items:center; justify-content:center; gap:8px; container-type:size; border-radius:8px}
+.zone,.pile,.spacer{flex:none; height:min(100cqh, calc((100cqw - 32px) * 1.4576 / 5)); aspect-ratio:59/86; box-sizing:border-box; border-radius:8px; user-select:none; -webkit-user-select:none}
+.zone{border:1.5px dashed var(--line); background:var(--zone); position:relative; display:flex; align-items:center; justify-content:center}
+.spacer{visibility:hidden}
+.zone.filled{border:none; background:none}
+.z-label{font:600 11px var(--display); letter-spacing:.12em; text-transform:uppercase; color:var(--line)}
+.zone.target{outline:3px solid var(--brass); outline-offset:1px; animation:pulse 1.1s ease-in-out infinite}
+.zone.chosen{outline:3px solid var(--ok); outline-offset:1px}
+.zone.ready .card{box-shadow:0 0 0 2px var(--brass)}
+@keyframes pulse{50%{box-shadow:0 0 0 5px rgba(217,164,65,.3)}}
+
+/* tumpukan: deck, grave, extra */
+.pile{display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; border:2px solid var(--line); background:var(--zone); color:var(--muted); font-family:var(--display); text-transform:uppercase}
+.pile .pl{font-size:11px; letter-spacing:.1em; font-weight:600}
+.pile b{font-size:24px; line-height:1; color:var(--ink); font-variant-numeric:tabular-nums}
+.pile.deck{background:repeating-linear-gradient(45deg,#1d5246 0 6px,#143d34 6px 12px); border-color:var(--brass); color:var(--brass)}
+.pile.extra{background:repeating-linear-gradient(45deg,#1b3263 0 6px,#142548 6px 12px); border-color:var(--c-fusion); color:#b9cbf0}
+.pile.grave{border-style:dashed}
+.pile[data-a]{cursor:pointer}
+.pile.glow{animation:pulse 1.1s ease-in-out infinite; outline:3px solid var(--brass); outline-offset:1px; color:var(--brass-ink); background:var(--brass); border-color:var(--brass)}
+.pile.glow b{color:var(--brass-ink)}
+
+/* serang dengan geser */
+.zone.ready{touch-action:none; cursor:grab}
+.zone.dragging{opacity:.3}
+.zone.drop{outline:3px dashed var(--brass); outline-offset:2px}
+.zone.drop.over{outline-style:solid; background:rgba(217,164,65,.25)}
+.zone.drop.over .card{transform:scale(1.06)}
+.row.hot,.bar.hot{outline:2px dashed var(--brass); outline-offset:3px}
+.dragghost{position:fixed; z-index:40; pointer-events:none; transform:translate(-50%,-60%) scale(1.15) rotate(-4deg); filter:drop-shadow(0 10px 10px rgba(0,0,0,.55))}
+
+/* kartu */
+.card{container-type:inline-size; position:relative; width:100%; height:100%; border-radius:7px; background:var(--card); color:var(--card-ink); border:2px solid var(--kc,#888); display:flex; flex-direction:column; overflow:hidden; box-sizing:border-box}
+.k-monster{--kc:var(--c-monster); --kci:var(--c-monster-ink)}
+.k-fusion{--kc:var(--c-fusion); --kci:#fff}
+.k-spell{--kc:var(--c-spell); --kci:#fff}
+.k-equip{--kc:var(--c-equip); --kci:#fff}
+.k-trap{--kc:var(--c-trap); --kci:#fff}
+.c-name{flex:none; background:var(--kc); color:var(--kci,#fff); font:600 max(9px,13.5cqw)/1.05 var(--display); letter-spacing:.02em; padding:3px 4px; min-height:2.3em; display:flex; align-items:center}
+.c-art{position:relative; flex:1; min-height:0; display:flex; align-items:center; justify-content:center; background:repeating-linear-gradient(135deg, rgba(0,0,0,.05) 0 5px, rgba(0,0,0,0) 5px 10px), color-mix(in srgb, var(--kc) 18%, var(--card))}
+.c-art span{font:700 max(24px,40cqw) var(--display); color:var(--kc); opacity:.55}
+.c-foot{flex:none; display:flex; justify-content:space-between; align-items:baseline; gap:4px; padding:2px 5px 3px; font:600 max(9px,11cqw) var(--display); letter-spacing:.04em; text-transform:uppercase}
+.c-art .lvtag{position:absolute; top:3px; left:4px; font:700 max(8px,10cqw) var(--display); letter-spacing:.05em; color:var(--card-ink); opacity:.8}
+.c-foot.mini{justify-content:center}
+.c-foot .stat{margin-left:auto; display:flex; flex-direction:column; align-items:flex-end; line-height:1.1}
+.atk,.def{font:700 max(9.5px,14.5cqw) var(--display); font-variant-numeric:tabular-nums; letter-spacing:.03em}
+.atk{color:var(--atk)} .def{color:var(--def)}
+.atk.up{color:#1f7a3d}
+.card.defpos .c-foot{background:#d3e1f4}
+.card .badge{position:absolute; bottom:calc(max(9.5px,14.5cqw) * 1.5 + 6px); right:2px; background:var(--card-ink); color:var(--card); font:700 max(7.5px,9cqw) var(--display); letter-spacing:.06em; text-transform:uppercase; padding:1px 4px; border-radius:3px}
+.card.defpos .badge{background:var(--def); color:#fff}
+.card.back{background:repeating-linear-gradient(45deg,#1d5246 0 6px,#143d34 6px 12px); border-color:var(--brass); align-items:center; justify-content:center}
+.card.back .q{font:700 26px var(--display); color:var(--brass); opacity:.8}
+
+/* bar aksi */
+.mid{flex:none; min-height:54px; display:flex; align-items:center; justify-content:space-between; gap:8px; border-block:1px solid var(--line); padding-block:4px}
+.mid .left{min-width:0; display:flex; flex-direction:column; gap:3px}
+.phases{display:flex; gap:4px; font:600 12px var(--display); letter-spacing:.1em; text-transform:uppercase}
+.phases span{padding:2px 8px; border-radius:4px; background:rgba(0,0,0,.28); color:var(--muted)}
+.phases span.on{background:var(--brass); color:var(--brass-ink)}
+.note{font-size:11px; line-height:1.2; color:var(--muted)}
+.mid .btns{display:flex; gap:6px; flex:none}
+.mid .btns .btn{padding:0 10px; font-size:13px; letter-spacing:.03em}
+.mid.pick{color:var(--brass); font:600 15px var(--display); letter-spacing:.03em}
+.btn{font:600 14px var(--display); letter-spacing:.05em; text-transform:uppercase; min-height:38px; padding:0 12px; border-radius:8px; border:1.5px solid var(--brass); background:transparent; color:var(--brass)}
+.btn.primary{background:var(--brass); color:var(--brass-ink)}
+.btn.sm{min-height:26px; padding:0 7px; font-size:12px; letter-spacing:.03em}
+.btn.ghost{border-color:var(--line); color:var(--muted)}
+.btn[disabled]{opacity:.38; cursor:not-allowed}
+
+/* ticker + tangan */
+.ticker{flex:none; height:20px; font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; background:none; border:none; text-align:left; padding:0}
+.hand{flex:none; height:clamp(120px,19vh,150px); box-sizing:content-box; display:flex; gap:8px; overflow-x:auto; padding:6px 2px 4px; scroll-snap-type:x proximity}
+.hcard{flex:none; height:100%; aspect-ratio:59/86; scroll-snap-align:start; transition:transform .15s}
+.hcard.playable{transform:translateY(-4px)}
+.hcard.playable .card{box-shadow:0 0 0 2px var(--brass)}
+.hand .empty{align-self:center; color:var(--muted); font-size:13px}
+
+/* sheet & overlay */
+.scrim{position:fixed; inset:0; z-index:20; background:rgba(5,16,13,.74); display:flex; align-items:flex-end; justify-content:center}
+.scrim.mid-c{align-items:center}
+.sheet{width:100%; max-width:520px; max-height:82%; overflow:auto; box-sizing:border-box; background:var(--felt-2); border-top:2px solid var(--brass); border-radius:14px 14px 0 0;
+  padding-top:16px; padding-left:max(16px, env(safe-area-inset-left, 0px)); padding-right:max(16px, env(safe-area-inset-right, 0px)); padding-bottom:calc(16px + env(safe-area-inset-bottom, 0px))}
+.panel{width:calc(100% - 32px); max-width:420px; max-height:92%; overflow:auto; box-sizing:border-box; background:var(--felt-2); border:2px solid var(--brass); border-radius:14px; padding:20px 18px; display:flex; flex-direction:column; gap:12px}
+.sheet h2,.panel h1,.panel h2{margin:0; font-family:var(--display); letter-spacing:.05em; text-transform:uppercase}
+.panel h1{font-size:44px; line-height:.95; color:var(--brass)}
+.panel h2{font-size:34px}
+.sub{margin:0; color:var(--muted); font-size:13px; line-height:1.5}
+.rules{margin:0; padding-left:18px; display:flex; flex-direction:column; gap:6px; font-size:13px; line-height:1.45; color:var(--ink)}
+.seg{display:flex; gap:6px}
+.seg button{flex:1; min-height:38px; border-radius:8px; border:1.5px solid var(--line); background:transparent; color:var(--muted); font:600 14px var(--display); letter-spacing:.06em; text-transform:uppercase}
+.seg button.on{background:var(--brass); border-color:var(--brass); color:var(--brass-ink)}
+.lvdesc{min-height:2.6em}
+.detail{display:flex; gap:14px; min-width:0}
+.preview{flex:none; width:112px; aspect-ratio:59/86}
+.info{min-width:0; display:flex; flex-direction:column; gap:6px}
+.info h2{font-size:26px; line-height:1.05; text-transform:none}
+.chip{align-self:flex-start; font:600 11px var(--display); letter-spacing:.1em; text-transform:uppercase; padding:2px 8px; border-radius:4px; background:var(--kc); color:var(--kci,#fff)}
+.stats{font:600 15px var(--display); letter-spacing:.05em; color:var(--brass)}
+.txt{margin:0; font-size:13.5px; line-height:1.5}
+.actions{display:flex; flex-direction:column; gap:8px; margin-top:16px}
+.actions .btn{min-height:44px; width:100%}
+.why{font-size:12px; color:var(--muted); text-align:center}
+.list{display:flex; flex-direction:column; gap:8px; margin-top:12px}
+.item{display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--zone)}
+.item b{font:600 16px var(--display); letter-spacing:.03em}
+.item small{display:block; color:var(--muted); font-size:11.5px}
+.tag{font:600 11px var(--display); letter-spacing:.08em; text-transform:uppercase; padding:2px 7px; border-radius:4px; background:rgba(0,0,0,.3); color:var(--muted); flex:none}
+.tag.ok{background:var(--ok); color:#0b2a17}
+.logbox{max-height:150px; overflow:auto; font-size:12px; line-height:1.55; color:var(--muted); border:1px solid var(--line); border-radius:8px; padding:8px 10px; background:var(--zone)}
+
+/* layar mode lawan teman */
+.panel h2.mini{font-size:18px; color:var(--muted); margin-top:4px}
+.btn.big{min-height:46px; width:100%; font-size:15px}
+.fld{display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted)}
+.fld input{box-sizing:border-box; width:100%; min-height:44px; border-radius:8px; border:1.5px solid var(--line); background:var(--zone); color:var(--ink); font:600 18px var(--display); padding:0 12px}
+.fld input#code{text-transform:uppercase; letter-spacing:.3em; text-align:center; font-size:24px}
+.fld input:focus-visible{outline:2px solid var(--brass); outline-offset:1px}
+.codebig{font:700 68px/1 var(--display); letter-spacing:.2em; text-align:center; color:var(--brass); padding:6px 0 6px .2em}
+.panel .err{color:var(--danger)}
+.panel .warn{color:var(--brass)}
+.scrim.solid{background:var(--felt)}
+.net{position:fixed; z-index:60; left:50%; transform:translateX(-50%); top:calc(8px + env(safe-area-inset-top, 0px)); width:max-content; max-width:calc(100% - 32px); box-sizing:border-box; background:var(--danger); color:#2a0a05; font:600 13px/1.35 var(--body); padding:8px 12px; border-radius:8px; cursor:pointer}
+
+@media (prefers-reduced-motion:reduce){ *{animation:none!important; transition:none!important} }
+.ipbig{font:700 40px/1 var(--display); letter-spacing:.04em; text-align:center; color:var(--brass); padding:4px 0; font-variant-numeric:tabular-nums}
+.fld input#ip{text-align:center; letter-spacing:.06em; font-size:22px}
+.panel .lbl{margin:0; font:600 11px var(--display); letter-spacing:.12em; text-transform:uppercase; color:var(--muted); text-align:center}
+html,body{overscroll-behavior:none; touch-action:manipulation}
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script src="lan.js"></script>
+<script>
+/* =====================================================================
+   DATA KARTU  (bagian ini yang paling sering kamu ubah)
+   kind: monster | fusion | spell (efek langsung) | equip | trap (jebakan)
+   atk / def : kekuatan menyerang / bertahan
+   lv  : 1-4 tanpa korban, 5-6 korbankan 1 monster, 7+ korbankan 2 monster
+   ===================================================================== */
+const CARDS = {
+  /* --- Monster --- */
+  goblin:     {name:'Goblin Pencuri',     kind:'monster', lv:2, atk:700,  def:400,  text:'Kecil, licik, dan murah.'},
+  penyembuh:  {name:'Peri Penyembuh',     kind:'monster', lv:2, atk:600,  def:1400, onSummon:{heal:500}, text:'Saat dipanggil atau dibuka: LP kamu bertambah 500.'},
+  prajurit:   {name:'Prajurit Api',       kind:'monster', lv:3, atk:1200, def:800,  text:'Prajurit biasa yang bertarung dengan obor.'},
+  penyihir:   {name:'Penyihir Muda',      kind:'monster', lv:3, atk:1000, def:700,  onSummon:{dmg:300}, text:'Saat dipanggil atau dibuka: LP lawan berkurang 300.'},
+  golem:      {name:'Golem Batu',         kind:'monster', lv:4, atk:1500, def:2000, text:'Lambat, tapi sangat keras. Bagus untuk bertahan.'},
+  serigala:   {name:'Serigala Hutan',     kind:'monster', lv:4, atk:1600, def:1000, text:'Berburu dalam kelompok.'},
+  naga_kecil: {name:'Naga Kecil',         kind:'monster', lv:4, atk:1700, def:1200, text:'Anak naga yang sudah bisa menyembur api.'},
+  ksatria:    {name:'Ksatria Besi',       kind:'monster', lv:4, atk:1800, def:1500, text:'Zirahnya setebal tembok.'},
+  raksasa:    {name:'Raksasa Gunung',     kind:'monster', lv:5, atk:2200, def:1800, text:'Harus korbankan 1 monster untuk memanggilnya.'},
+  naga_api:   {name:'Naga Api',           kind:'monster', lv:6, atk:2500, def:2000, text:'Harus korbankan 1 monster untuk memanggilnya.'},
+  penguasa:   {name:'Penguasa Kegelapan', kind:'monster', lv:7, atk:2900, def:2400, text:'Harus korbankan 2 monster untuk memanggilnya.'},
+  /* --- Monster Fusion (ada di Extra Deck, dipanggil lewat kartu Penggabungan) --- */
+  ksatria_naga:   {name:'Ksatria Naga',   kind:'fusion', lv:8, atk:2800, def:2300, materials:['ksatria','naga_kecil'], text:'Ksatria dan naga menyatu jadi satu.'},
+  penyihir_agung: {name:'Penyihir Agung', kind:'fusion', lv:7, atk:2100, def:2500, materials:['penyihir','penyembuh'], onSummon:{draw:1}, text:'Saat dipanggil: ambil 1 kartu dari deck.'},
+  golem_magma:    {name:'Golem Magma',    kind:'fusion', lv:7, atk:2600, def:2200, materials:['golem','prajurit'], text:'Batu yang dipanaskan sampai meleleh.'},
+  /* --- Kartu efek --- */
+  bola_api:  {name:'Bola Api',          kind:'spell', effect:{dmg:800},    text:'LP lawan berkurang 800.'},
+  obat:      {name:'Ramuan Obat',       kind:'spell', effect:{heal:1000},  text:'LP kamu bertambah 1000.'},
+  petir:     {name:'Petir Langit',      kind:'spell', effect:{destroy:1},  text:'Hancurkan 1 monster lawan, termasuk yang tertutup.'},
+  kitab:     {name:'Kitab Pengetahuan', kind:'spell', effect:{draw:2},     text:'Ambil 2 kartu dari deck.'},
+  peleburan: {name:'Penggabungan',      kind:'spell', effect:{fusion:1},   text:'Gabungkan monster di lapanganmu jadi 1 monster Fusion dari Extra Deck. Bahannya harus sesuai.'},
+  pedang:    {name:'Pedang Asah',       kind:'equip', effect:{atk:600},    text:'Pasang ke 1 monstermu: ATK +600. Hilang kalau monsternya hancur.'},
+  cermin:    {name:'Cermin Sihir',      kind:'trap',  effect:{negate:1, destroyAttacker:1}, text:'Dipasang tertutup. Saat lawan menyerang: serangannya batal dan monster penyerang hancur.'},
+  tameng:    {name:'Tameng Cahaya',     kind:'trap',  effect:{negate:1},   text:'Dipasang tertutup. Saat lawan menyerang: serangannya batal.'}
+};
+/* isi deck: id kartu -> jumlah (total 30) */
+const DECK = {goblin:2, penyembuh:2, prajurit:2, penyihir:2, golem:2, serigala:2, naga_kecil:2, ksatria:2, raksasa:2, naga_api:1, penguasa:1,
+              bola_api:1, obat:1, petir:2, kitab:1, peleburan:2, pedang:1, cermin:1, tameng:1};
+const EXTRA = ['ksatria_naga','penyihir_agung','golem_magma'];
+const RULES = {startLP:8000, startHand:5, drawPerTurn:1};
+
+/* level bot: skip = peluang bot ragu menyerang, spells/fusion = peluang bot memakai kartu itu di satu giliran,
+   tribute = mau korbankan monster, pick = cara memilih monster, set = peluang pasang tertutup */
+const LEVELS = {
+  mudah:  {label:'Mudah',  desc:'Bot santai. Sering salah langkah dan jarang pakai kartu efek.', skip:.35, spells:.45, fusion:.35, tribute:false, pick:'random', set:.3},
+  sedang: {label:'Sedang', desc:'Bot cukup pintar, tapi kadang ragu dan masih bisa ditebak.',     skip:.15, spells:.8,  fusion:.8,  tribute:true,  pick:'top2',   set:'smart'},
+  susah:  {label:'Susah',  desc:'Bot main serius. Pilih monster terkuat dan jarang salah.',       skip:.05, spells:1,   fusion:1,   tribute:true,  pick:'best',   set:'smart'}
+};
+
+/* =====================================================================
+   SUARA (dibuat dengan Web Audio, tanpa file)
+   ===================================================================== */
+const SFX = {on:true, ctx:null};
+try { if(localStorage.getItem('arena-mute')==='1') SFX.on=false; } catch(e){}
+function ac(){
+  try{
+    if(!SFX.ctx){ SFX.ctx=new (window.AudioContext||window.webkitAudioContext)(); }
+    if(SFX.ctx.state==='suspended') SFX.ctx.resume();
+    return SFX.ctx;
+  }catch(e){ return null; }
+}
+function tone(freq, dur, type, vol, when, slide){
+  const c=ac(); if(!c||!SFX.on) return;
+  const t=c.currentTime+(when||0), o=c.createOscillator(), g=c.createGain();
+  o.type=type||'sine'; o.frequency.setValueAtTime(freq,t);
+  if(slide) o.frequency.exponentialRampToValueAtTime(Math.max(30,freq+slide), t+dur);
+  g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(vol||.1,t+.012); g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+  o.connect(g); g.connect(c.destination); o.start(t); o.stop(t+dur+.03);
+}
+function noise(dur, vol, when, fc){
+  const c=ac(); if(!c||!SFX.on) return;
+  const n=Math.floor(c.sampleRate*dur), b=c.createBuffer(1,n,c.sampleRate), d=b.getChannelData(0);
+  for(let i=0;i<n;i++) d[i]=(Math.random()*2-1)*(1-i/n);
+  const s=c.createBufferSource(), f=c.createBiquadFilter(), g=c.createGain();
+  s.buffer=b; f.type='lowpass'; f.frequency.value=fc||1500; g.gain.value=vol||.1;
+  s.connect(f); f.connect(g); g.connect(c.destination); s.start(c.currentTime+(when||0));
+}
+const SOUNDS = {
+  tap:()=>tone(520,.06,'triangle',.07),
+  draw:()=>{ noise(.09,.06,0,3500); tone(720,.07,'triangle',.05,.03); },
+  summon:()=>{ tone(200,.2,'sawtooth',.09,0,240); tone(660,.22,'triangle',.09,.08); },
+  set:()=>{ tone(320,.09,'square',.05); tone(210,.14,'square',.05,.07); },
+  flip:()=>{ tone(400,.08,'triangle',.09); tone(800,.14,'triangle',.09,.06); },
+  pos:()=>{ tone(380,.07,'triangle',.07); tone(300,.09,'triangle',.07,.06); },
+  attack:()=>{ noise(.25,.16,0,1000); tone(190,.25,'sawtooth',.1,0,-120); },
+  block:()=>{ tone(900,.1,'square',.07); tone(1250,.18,'triangle',.07,.05); },
+  destroy:()=>{ noise(.5,.28,.06,1800); tone(140,.4,'sawtooth',.12,.06,-100); },
+  hurt:()=>{ tone(330,.28,'sawtooth',.09,.1,-200); },
+  heal:()=>{ [523,659,784].forEach((f,k)=>tone(f,.2,'sine',.09,k*.08)); },
+  spell:()=>{ [400,600,900].forEach((f,k)=>tone(f,.15,'triangle',.08,k*.05)); },
+  equip:()=>{ tone(700,.08,'square',.06); tone(1000,.1,'square',.06,.06); },
+  trap:()=>{ tone(150,.3,'square',.1,0,320); noise(.16,.14,.05,2600); },
+  fusion:()=>{ [262,330,392,523,659].forEach((f,k)=>tone(f,.26,'sine',.09,k*.07)); noise(.45,.07,0,4200); },
+  turn:()=>{ tone(440,.12,'sine',.08); tone(660,.18,'sine',.08,.1); },
+  win:()=>{ [523,659,784,1047].forEach((f,k)=>tone(f,.32,'triangle',.11,k*.14)); },
+  lose:()=>{ [392,330,262,196].forEach((f,k)=>tone(f,.36,'sawtooth',.09,k*.18)); }
+};
+function playRaw(n){ try{ if(SOUNDS[n]) SOUNDS[n](); }catch(e){} }
+/* di mode online, suara yang kamu hasilkan ikut dikirim supaya lawan mendengarnya juga */
+function sfx(n){ if(MP.on) MP.fx.push(n); playRaw(n); }
+
+/* =====================================================================
+   ENGINE
+   ===================================================================== */
+const Z = 3;
+const BOT = 'b';
+let HEADLESS = false;
+let gen = 0, uid = 0, S = null;
+const ui = {started:false, sel:null, sheet:null, pick:null, log:[], deltas:[], actions:[], level:'mudah',
+            screen:'home', nick:'', code:'', err:'', warn:'', busy:false, net:'', copied:false,
+            ip:'', ipTouched:false, hostIps:[], hostAlive:false};
+const KIND = {monster:'Monster', fusion:'Fusion', spell:'Efek', equip:'Equip', trap:'Jebakan'};
+const NAME = {p:'Kamu', b:'Bot'};
+/* Mode lawan teman. TOK = penanda nama di catatan kejadian, supaya tiap pemain membaca "Kamu" dan nama lawan dari sudut pandangnya sendiri. */
+const TOK = {P:'', B:'', H:'', G:''};
+const MP = {on:false, role:null, code:null, ref:null, unsub:null, rev:0, fx:[], q:Promise.resolve(), oppName:'Lawan', rm:false};
+const HS = {on:false, seat:1, cover:false, names:['Pemain 1','Pemain 2']};
+const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function L(m){
+  m=String(m==null?'':m);
+  if(MP.on) m=m.split(TOK.P).join('Kamu').split(TOK.B).join(esc(MP.oppName));
+  return m;
+}
+function who(side){
+  if(HS.on) return esc(side==='p' ? HS.names[HS.seat-1] : HS.names[2-HS.seat]);
+  if(MP.on) return side==='p' ? 'Kamu' : esc(MP.oppName);
+  return side==='p' ? 'Kamu' : 'Bot';
+}
+const other = s => s === 'p' ? 'b' : 'p';
+let sleep = ms => new Promise(r => setTimeout(r, ms));
+const $ = q => document.querySelector(q);
+
+function log(m){ ui.log.push(m); if(ui.log.length > 200) ui.log.shift(); }
+function mk(id){ const c=CARDS[id]; return {uid:++uid, id, atk:c.atk||0, def:c.def||0, pos:'atk', down:false, locked:false, attacked:false, hold:false}; }
+function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+function newSide(){
+  const deck=[]; for(const id in DECK) for(let i=0;i<DECK[id];i++) deck.push(mk(id));
+  shuffle(deck);
+  return {lp:RULES.startLP, deck, hand:[], mon:Array(Z).fill(null), back:Array(Z).fill(null), gy:[], extra:EXTRA.map(mk), summoned:false};
+}
+function newGame(){
+  uid=0; S={p:newSide(), b:newSide(), cur:null, phase:'main', turnNo:0, winner:null, drawn:false};
+  draw('p',RULES.startHand,true); draw('b',RULES.startHand,true);
+}
+const cn = inst => CARDS[inst.id].name;
+const monCount = side => S[side].mon.filter(Boolean).length;
+const monIdx = side => S[side].mon.map((m,i)=>m?i:-1).filter(i=>i>=0);
+const canAttack = m => !!m && m.pos==='atk' && !m.down && !m.attacked;
+
+function win(side, why){ if(S.winner) return; S.winner = side; log(why); sfx(side==='p'?'win':'lose'); }
+function draw(side, n, quiet){
+  for(let i=0;i<n;i++){
+    const d=S[side].deck;
+    if(!d.length){ log(NAME[side]+' sudah tidak punya kartu di deck.'); return false; }
+    S[side].hand.push(d.pop());
+  }
+  if(!quiet) sfx('draw');
+  return true;
+}
+function addLP(side, v){
+  if(!v) return;
+  S[side].lp = Math.max(0, S[side].lp + v);
+  ui.deltas.push({side, v});
+  sfx(v<0 ? 'hurt' : 'heal');
+  if(S[side].lp <= 0) win(other(side), 'LP '+NAME[side]+' habis.');
+}
+function applyEffect(side, e, label){
+  if(e.dmg){ log(label+': LP '+NAME[other(side)]+' berkurang '+e.dmg+'.'); addLP(other(side), -e.dmg); }
+  if(e.heal){ log(label+': LP '+NAME[side]+' bertambah '+e.heal+'.'); addLP(side, e.heal); }
+  if(e.draw){ log(label+': '+NAME[side]+' mengambil '+e.draw+' kartu.'); draw(side, e.draw); }
+}
+function destroyMon(side, idx){
+  const s=S[side], m=s.mon[idx]; if(!m) return;
+  s.mon[idx]=null; s.gy.push(m); m.down=false; m.pos='atk';
+  s.back.forEach((b,i)=>{ if(b && b.target===m.uid){ s.gy.push(b); s.back[i]=null; } });
+  sfx('destroy');
+}
+
+/* ---- summon ---- */
+function need(id){ const lv=CARDS[id].lv; return lv>=7 ? 2 : lv>=5 ? 1 : 0; }
+function canSummon(side, hi){
+  const s=S[side]; if(s.summoned) return 'Kamu sudah memanggil atau memasang 1 monster di giliran ini.';
+  const n=need(s.hand[hi].id), c=monCount(side);
+  if(n===0 && c>=Z) return 'Petak monster sudah penuh.';
+  if(c<n) return 'Butuh '+n+' monster di lapangan untuk dikorbankan.';
+  return null;
+}
+function doSummon(side, hi, tribs, mode){
+  const s=S[side], card=s.hand.splice(hi,1)[0];
+  tribs.forEach(i=>{ log(NAME[side]+' mengorbankan '+cn(s.mon[i])+'.'); destroyMon(side,i); });
+  s.mon[s.mon.indexOf(null)] = card; card.attacked=false; card.locked=true; s.summoned=true;
+  if(mode==='set'){
+    card.down=true; card.pos='def'; sfx('set');
+    log(NAME[side]+' memasang 1 monster tertutup (bertahan).');
+    return;
+  }
+  card.down=false; card.pos='atk'; sfx('summon');
+  log(NAME[side]+' memanggil '+cn(card)+' (ATK '+card.atk+').');
+  const e=CARDS[card.id].onSummon; if(e) applyEffect(side, e, cn(card));
+}
+function flipSummon(side, idx){
+  const m=S[side].mon[idx]; if(!m || !m.down || m.locked) return;
+  m.down=false; m.pos='atk'; m.locked=true; sfx('flip');
+  log(NAME[side]+' membuka '+cn(m)+' (ATK '+m.atk+').');
+  const e=CARDS[m.id].onSummon; if(e) applyEffect(side, e, cn(m));
+}
+function changePos(side, idx){
+  const m=S[side].mon[idx]; if(!m || m.down || m.locked || m.attacked) return;
+  m.pos = m.pos==='atk' ? 'def' : 'atk'; m.locked=true; sfx('pos');
+  log(cn(m)+' pindah ke posisi '+(m.pos==='atk'?'menyerang':'bertahan')+'.');
+}
+
+/* ---- fusion ---- */
+function fusionOptions(side){
+  const s=S[side], out=[];
+  for(const f of s.extra){
+    const used=new Set(), idxs=[]; let ok=true;
+    for(const mid of CARDS[f.id].materials){
+      const i=s.mon.findIndex((m,k)=>m && m.id===mid && !used.has(k));
+      if(i<0){ ok=false; break; } used.add(i); idxs.push(i);
+    }
+    if(ok) out.push({fuse:f, idxs});
+  }
+  return out;
+}
+function doFusion(side, fuid){
+  const s=S[side], opt=fusionOptions(side).find(o=>o.fuse.uid===fuid); if(!opt) return;
+  const names=opt.idxs.map(i=>cn(s.mon[i])).join(' + ');
+  opt.idxs.forEach(i=>destroyMon(side,i));
+  s.extra = s.extra.filter(f=>f.uid!==fuid);
+  const f=opt.fuse; f.down=false; f.pos='atk'; f.attacked=false; f.locked=true;
+  s.mon[s.mon.indexOf(null)] = f; sfx('fusion');
+  log(NAME[side]+' menggabungkan '+names+' jadi '+cn(f)+' (ATK '+f.atk+').');
+  const e=CARDS[f.id].onSummon; if(e) applyEffect(side, e, cn(f));
+}
+
+/* ---- kartu efek ---- */
+function spellBlock(side, hi){
+  const s=S[side], c=CARDS[s.hand[hi].id];
+  if(c.kind==='spell'){
+    if(c.effect.destroy && monCount(other(side))===0) return 'Lawan belum punya monster.';
+    if(c.effect.fusion && fusionOptions(side).length===0) return 'Bahan Fusion belum lengkap di lapanganmu.';
+  }
+  if(c.kind==='equip'){
+    if(monCount(side)===0) return 'Kamu belum punya monster.';
+    if(s.back.indexOf(null)<0) return 'Petak efek di belakang sudah penuh.';
+  }
+  if(c.kind==='trap' && s.back.indexOf(null)<0) return 'Petak efek di belakang sudah penuh.';
+  return null;
+}
+function playSpell(side, hi, arg){
+  const s=S[side], card=s.hand.splice(hi,1)[0], c=CARDS[card.id];
+  if(c.kind==='spell'){
+    log(NAME[side]+' memakai '+c.name+'.');
+    if(!c.effect.fusion) sfx('spell');
+    if(c.effect.destroy){ const t=S[other(side)].mon[arg]; log(cn(t)+' dihancurkan.'); destroyMon(other(side), arg); }
+    else if(c.effect.fusion){ doFusion(side, arg); }
+    else applyEffect(side, c.effect, c.name);
+    s.gy.push(card);
+  } else if(c.kind==='equip'){
+    const m=s.mon[arg]; m.atk += c.effect.atk; card.target=m.uid; sfx('equip');
+    s.back[s.back.indexOf(null)] = card;
+    log(NAME[side]+' memasang '+c.name+' ke '+cn(m)+' (ATK jadi '+m.atk+').');
+  } else if(c.kind==='trap'){
+    card.faceDown=true; s.back[s.back.indexOf(null)] = card; sfx('set');
+    log(NAME[side]+' memasang 1 kartu jebakan tertutup.');
+  }
+}
+
+/* ---- battle ---- */
+function attack(side, idx, tgt){
+  const fs=other(side), me=S[side], foe=S[fs], a=me.mon[idx]; if(!a) return;
+  const t=tgt==='direct' ? null : foe.mon[tgt];
+  if(tgt!=='direct' && !t) return;
+  a.attacked=true; a.locked=true;
+  const an=cn(a);
+  log(NAME[side]+' menyerang '+(tgt==='direct' ? 'langsung' : t.down ? '1 monster tertutup' : cn(t))+' dengan '+an+'.');
+  sfx('attack');
+  const ti=foe.back.findIndex(b=>b && b.faceDown && CARDS[b.id].kind==='trap');
+  if(ti>=0){
+    const tr=foe.back[ti], tc=CARDS[tr.id]; foe.back[ti]=null; foe.gy.push(tr); sfx('trap');
+    log(NAME[fs]+' membuka jebakan '+tc.name+'! Serangan dibatalkan.');
+    if(tc.effect.destroyAttacker){ log(an+' ikut hancur.'); destroyMon(side, idx); }
+    return;
+  }
+  if(tgt==='direct'){ log(NAME[fs]+' kehilangan '+a.atk+' LP.'); addLP(fs, -a.atk); return; }
+  if(t.down){ t.down=false; t.pos='def'; sfx('flip'); log(cn(t)+' terbuka (DEF '+t.def+').'); }
+  if(t.pos==='def'){
+    if(a.atk>t.def){ destroyMon(fs,tgt); log(cn(t)+' hancur. LP tidak berkurang karena monsternya bertahan.'); }
+    else if(a.atk<t.def){ const d=t.def-a.atk; sfx('block'); log('Serangan tertahan. '+NAME[side]+' kehilangan '+d+' LP.'); addLP(side,-d); }
+    else { sfx('block'); log('Serangan tertahan. Tidak ada yang hancur.'); }
+    return;
+  }
+  const d=a.atk-t.atk;
+  if(d>0){ destroyMon(fs,tgt); log(cn(t)+' hancur. '+NAME[fs]+' kehilangan '+d+' LP.'); addLP(fs,-d); }
+  else if(d<0){ destroyMon(side,idx); log(an+' hancur. '+NAME[side]+' kehilangan '+(-d)+' LP.'); addLP(side,d); }
+  else { destroyMon(fs,tgt); destroyMon(side,idx); log('Kedua monster hancur. Tidak ada yang kehilangan LP.'); }
+}
+
+/* ---- giliran ---- */
+function startTurn(side){
+  S.cur=side; S.phase='main'; S.turnNo++;
+  S[side].summoned=false; S[side].mon.forEach(m=>{ if(m){ m.attacked=false; m.hold=false; m.locked=false; } });
+  log('Giliran '+NAME[side]+'.');
+  if(side==='p') sfx('turn');
+  S.drawn=false;
+  /* kamu ambil kartu sendiri dengan mengetuk deck; bot otomatis */
+  if(S.turnNo>1 && ((side===BOT && !MP.on && !HS.on) || HEADLESS)) draw(side, RULES.drawPerTurn);
+}
+function endTurn(){
+  if(S.winner) return;
+  startTurn(other(S.cur));
+  if(MP.on){ sync(); render(); return; }
+  if(HS.on){ hsSwap(); return; }
+  render();
+  if(S.cur===BOT && !HEADLESS && !S.winner) botTurn(BOT);
+}
+async function tick(ms){ const g=gen; await sleep(ms); return g===gen && !S.winner; }
+
+/* =====================================================================
+   BOT  (tiga level, lihat LEVELS di atas)
+   ===================================================================== */
+function foeMaxAtk(side){
+  return Math.max(0, ...S[other(side)].mon.filter(m=>m && m.pos==='atk' && !m.down).map(m=>m.atk));
+}
+function botSummon(side){
+  const s=S[side], LV=LEVELS[ui.level]; if(s.summoned) return null;
+  const fmax=foeMaxAtk(side), cands=[];
+  s.hand.forEach((c,hi)=>{
+    const cd=CARDS[c.id]; if(cd.kind!=='monster') return;
+    if(canSummon(side,hi)) return;
+    const n=need(c.id);
+    if(n>0 && !LV.tribute) return;
+    const order=s.mon.map((m,i)=>m?{i,atk:m.atk}:null).filter(Boolean).sort((a,b)=>a.atk-b.atk);
+    const tr=order.slice(0,n), lost=tr.reduce((x,t)=>x+t.atk,0);
+    if(n>0 && cd.atk < lost+700) return;
+    cands.push({hi, tr:tr.map(t=>t.i), score:cd.atk-lost, cd});
+  });
+  if(!cands.length) return null;
+  cands.sort((a,b)=>b.score-a.score);
+  let pick;
+  if(LV.pick==='best') pick=cands[0];
+  else if(LV.pick==='top2') pick=cands[Math.floor(Math.random()*Math.min(2,cands.length))];
+  else pick=cands[Math.floor(Math.random()*cands.length)];
+  let mode='atk';
+  if(LV.set==='smart'){ if(fmax>=pick.cd.atk && Math.random()<(ui.level==='susah'?0.9:0.6)) mode='set'; }
+  else if(Math.random()<LV.set) mode='set';
+  return () => doSummon(side, pick.hi, pick.tr, mode);
+}
+function botPos(side){
+  const s=S[side], fmax=foeMaxAtk(side);
+  for(let i=0;i<Z;i++){
+    const m=s.mon[i]; if(!m || m.locked || m.attacked) continue;
+    if(m.down){ if(fmax<m.atk || Math.random()<0.3) return () => flipSummon(side,i); continue; }
+    if(ui.level==='mudah') continue;
+    if(m.pos==='atk' && fmax>m.atk && m.def>m.atk) return () => changePos(side,i);
+    if(m.pos==='def' && fmax<m.atk) return () => changePos(side,i);
+  }
+  return null;
+}
+function botMainAction(side, plan){
+  const s=S[side], f=S[other(side)];
+  const find=pred => s.hand.findIndex(c=>pred(CARDS[c.id]));
+  let i;
+  if(plan.spells){
+    i=find(c=>c.kind==='spell' && c.effect.draw);
+    if(i>=0) return () => playSpell(side,i);
+  }
+  if(plan.fusion){
+    i=find(c=>c.kind==='spell' && c.effect.fusion);
+    if(i>=0 && !spellBlock(side,i)){
+      const o=fusionOptions(side).sort((a,b)=>CARDS[b.fuse.id].atk-CARDS[a.fuse.id].atk)[0];
+      return () => playSpell(side,i,o.fuse.uid);
+    }
+  }
+  const ps=botPos(side); if(ps) return ps;
+  const sm=botSummon(side); if(sm) return sm;
+  if(!plan.spells) return null;
+  i=find(c=>c.kind==='spell' && c.effect.destroy);
+  if(i>=0 && !spellBlock(side,i)){
+    const t=f.mon.map((m,k)=>m?{k,atk:m.down?1400:Math.max(m.atk,m.pos==='def'?m.def:0)}:null).filter(Boolean).sort((a,b)=>b.atk-a.atk)[0];
+    const mine=Math.max(0,...s.mon.filter(Boolean).map(m=>m.atk));
+    if(t.atk>=1500 || t.atk>=mine) return () => playSpell(side,i,t.k);
+  }
+  i=find(c=>c.kind==='equip');
+  if(i>=0 && !spellBlock(side,i)){
+    const m=s.mon.map((x,k)=>x?{k,atk:x.atk}:null).filter(Boolean).sort((a,b)=>b.atk-a.atk)[0];
+    return () => playSpell(side,i,m.k);
+  }
+  i=find(c=>c.kind==='spell' && c.effect.dmg);
+  if(i>=0 && (f.lp<=CARDS[s.hand[i].id].effect.dmg || Math.random()<0.4)) return () => playSpell(side,i);
+  i=find(c=>c.kind==='spell' && c.effect.heal);
+  if(i>=0 && s.lp<=5000) return () => playSpell(side,i);
+  i=find(c=>c.kind==='trap');
+  if(i>=0 && !spellBlock(side,i)) return () => playSpell(side,i);
+  return null;
+}
+function botAttack(side){
+  const s=S[side], f=S[other(side)], LV=LEVELS[ui.level];
+  const ready=s.mon.map((m,i)=>canAttack(m) && !m.hold ? {i,m} : null).filter(Boolean).sort((a,b)=>b.m.atk-a.m.atk);
+  const val=t=>t.down ? 1400 : (t.pos==='def' ? t.def : t.atk);
+  for(const r of ready){
+    const foes=f.mon.map((m,i)=>m?{i,m}:null).filter(Boolean);
+    if(!foes.length){
+      if(Math.random()<LV.skip*0.4){ r.m.hold=true; continue; }
+      return {i:r.i, t:'direct'};
+    }
+    if(ui.level==='mudah' && Math.random()<0.12) return {i:r.i, t:foes[Math.floor(Math.random()*foes.length)].i};
+    const good=foes.filter(x=>r.m.atk>val(x.m)).sort((a,b)=>val(b.m)-val(a.m));
+    if(good.length && Math.random()>=LV.skip) return {i:r.i, t:good[0].i};
+    if(ui.level!=='mudah'){
+      const eq=foes.filter(x=>!x.m.down && x.m.pos==='atk' && r.m.atk===x.m.atk);
+      if(eq.length && s.lp>f.lp) return {i:r.i, t:eq[0].i};
+    }
+    r.m.hold=true;
+  }
+  return null;
+}
+async function botTurn(side){
+  const LV=LEVELS[ui.level];
+  const plan={spells:Math.random()<LV.spells, fusion:Math.random()<LV.fusion};
+  if(!await tick(1000)) return;
+  for(let n=0;n<14;n++){
+    const act=botMainAction(side, plan); if(!act) break;
+    act(); render();
+    if(S.winner) return;
+    if(!await tick(1000)) return;
+  }
+  if(S.turnNo>1){
+    S.phase='battle'; render();
+    if(!await tick(700)) return;
+    for(let n=0;n<6;n++){
+      const mv=botAttack(side); if(!mv) break;
+      attack(side, mv.i, mv.t); render();
+      if(S.winner) return;
+      if(!await tick(1100)) return;
+    }
+  }
+  if(!await tick(400)) return;
+  endTurn();
+}
+
+/* =====================================================================
+   TAMPILAN
+   ===================================================================== */
+const canAct = () => ui.started && !S.winner && S.cur==='p';
+const canDraw = () => canAct() && S.turnNo>1 && !S.drawn && S.p.deck.length>0 && !ui.pick;
+const posText = m => m.down ? 'Bertahan, tertutup' : m.pos==='def' ? 'Bertahan' : 'Menyerang';
+
+function cardHTML(inst, o){
+  o=o||{};
+  if(o.down) return '<div class="card back"><span class="q">?</span></div>';
+  const c=CARDS[inst.id], isM=c.kind==='monster'||c.kind==='fusion', up=isM && inst.atk>c.atk;
+  const lvTxt = c.kind==='fusion' ? 'Fusion' : 'Lv'+c.lv;
+  const defpos = isM && inst.pos==='def';
+  let foot;
+  const lvtag = isM && o.both ? '<span class="lvtag">'+lvTxt+'</span>' : '';
+  if(isM && o.both) foot='<div class="c-foot"><span class="stat"><b class="atk'+(up?' up':'')+'">ATK '+inst.atk+'</b><b class="def">DEF '+inst.def+'</b></span></div>';
+  else if(isM) foot='<div class="c-foot mini">'+(defpos?'<b class="def">DEF '+inst.def+'</b>':'<b class="atk'+(up?' up':'')+'">ATK '+inst.atk+'</b>')+'</div>';
+  else foot='<div class="c-foot'+(o.mini?' mini':'')+'"><span>'+KIND[c.kind]+'</span></div>';
+  const badge=o.badge?'<em class="badge">'+o.badge+'</em>':'';
+  return '<div class="card k-'+c.kind+(defpos&&!o.both?' defpos':'')+'">'+badge+'<div class="c-name">'+c.name+'</div><div class="c-art">'+lvtag+'<span>'+c.name.charAt(0)+'</span></div>'+foot+'</div>';
+}
+function zoneHTML(side, type, i){
+  const s=S[side], inst = type==='m' ? s.mon[i] : s.back[i], key=side+'-'+type+'-'+i, pk=ui.pick;
+  const target = pk && pk.side===side && type==='m' && pk.valid.includes(i);
+  const chosen = target && pk.chosen.includes(i);
+  const ready = type==='m' && side==='p' && canAct() && S.phase==='battle' && canAttack(inst) && S.turnNo>1 && !pk;
+  let inner;
+  if(!inst) inner='<span class="z-label">'+(type==='m'?'Monster':'Efek')+'</span>';
+  else if((inst.down || inst.faceDown) && side===BOT) inner=cardHTML(inst,{down:true});
+  else {
+    let badge='';
+    if(type==='m'){
+      if(inst.down) badge='Tertutup';
+      if(s.back.some(b=>b && b.target===inst.uid)) badge = badge ? badge+' +' : '+';
+    }
+    if(inst.faceDown) badge='Tertutup';
+    inner=cardHTML(inst,{badge, mini:true});
+  }
+  const cls='zone'+(inst?' filled':'')+(target?' target':'')+(chosen?' chosen':'')+(ready?' ready':'');
+  const attrs = inst || target ? ' data-a="zone" data-key="'+key+'" role="button" tabindex="0"' : '';
+  return '<div class="'+cls+'"'+attrs+'>'+inner+'</div>';
+}
+function pileHTML(kind, side){
+  const s=S[side], me=side==='p';
+  let n, label, attrs='', cls='pile '+kind;
+  if(kind==='deck'){
+    n=s.deck.length; label='Deck';
+    if(me){ attrs=' data-a="deck" role="button" tabindex="0"'; if(canDraw()){ cls+=' glow'; label='Ambil'; } }
+  } else if(kind==='grave'){
+    n=s.gy.length; label='Grave'; attrs=' data-a="grave" data-side="'+side+'" role="button" tabindex="0"';
+  } else {
+    n=s.extra.length; label='Extra';
+    if(me) attrs=' data-a="extra" role="button" tabindex="0"';
+  }
+  return '<div class="'+cls+'"'+attrs+'><span class="pl">'+label+'</span><b>'+n+'</b></div>';
+}
+function rowHTML(side, type){
+  let h=''; for(let i=0;i<Z;i++) h+=zoneHTML(side,type,i);
+  const me=side==='p', sp='<div class="spacer"></div>';
+  let l, r;
+  if(type==='b'){ l = me ? pileHTML('grave',side) : pileHTML('deck',side); r = me ? pileHTML('deck',side) : pileHTML('grave',side); }
+  else { l = me ? sp : pileHTML('extra',side); r = me ? pileHTML('extra',side) : sp; }
+  return '<div class="row">'+l+h+r+'</div>';
+}
+function barHTML(side){
+  const s=S[side], me=side==='p', pct=Math.max(0, Math.min(100, s.lp/RULES.startLP*100));
+  const act = me ? '<div class="act"></div>'
+                 : '<div class="act"><button class="btn sm ghost" data-a="sound">Suara '+(SFX.on?'ON':'OFF')+'</button><button class="btn sm ghost" data-a="menu">Menu</button></div>';
+  return '<div class="bar '+(me?'me':'foe')+'" data-lpbox="'+side+'">'
+    +'<div class="who"><b>'+who(side)+'</b> · Kartu di tangan '+s.hand.length+'</div>'+act
+    +'<div class="lpwrap"><div class="lp"><span class="lp-n">'+s.lp+'</span><span class="lp-l">LP</span></div><div class="meter"><i style="width:'+pct+'%"></i></div></div></div>';
+}
+function midHTML(){
+  if(ui.pick){
+    const p=ui.pick;
+    return '<div class="mid pick"><span>'+p.prompt+(p.need>1?' ('+p.chosen.length+'/'+p.need+')':'')+'</span><button class="btn" data-a="cancel">Batal</button></div>';
+  }
+  if(!ui.started) return '<div class="mid"></div>';
+  const ph='<div class="phases"><span class="'+(S.phase==='main'?'on':'')+'">Siapkan</span><span class="'+(S.phase==='battle'?'on':'')+'">Serang</span></div>';
+  if(S.cur!=='p') return '<div class="mid"><div class="left"><div class="note">Giliran '+who('b')+'</div>'+ph+'</div></div>';
+  const first=S.turnNo===1;
+  const note = first ? 'Giliran pertama: belum bisa menyerang'
+    : S.phase==='battle' ? 'Geser monstermu ke monster lawan untuk menyerang'
+    : canDraw() ? 'Ketuk deck untuk ambil kartu (boleh dilewati)' : 'Giliranmu';
+  const btns = (S.phase==='main' ? '<button class="btn primary" data-a="battle"'+(first?' disabled':'')+'>Mulai Serang</button>' : '')
+    + '<button class="btn" data-a="end">Akhiri Giliran</button>';
+  return '<div class="mid"><div class="left"><div class="note">'+note+'</div>'+ph+'</div><div class="btns">'+btns+'</div></div>';
+}
+function playable(i){
+  if(!canAct() || S.phase!=='main' || ui.pick) return false;
+  const c=CARDS[S.p.hand[i].id];
+  return c.kind==='monster' ? !canSummon('p',i) : !spellBlock('p',i);
+}
+function handHTML(){
+  if(!S.p.hand.length) return '<div class="hand"><span class="empty">Tanganmu kosong.</span></div>';
+  return '<div class="hand">'+S.p.hand.map((c,i)=>
+    '<div class="hcard'+(playable(i)?' playable':'')+'" data-a="hand" data-i="'+i+'" role="button" tabindex="0">'+cardHTML(c,{both:true})+'</div>').join('')+'</div>';
+}
+
+/* ---- sheet ---- */
+function selInst(sel){
+  if(sel.src==='hand') return S.p.hand[sel.i];
+  if(sel.src==='mon') return S[sel.side].mon[sel.i];
+  if(sel.src==='back') return S[sel.side].back[sel.i];
+  return null;
+}
+function cardActions(sel){
+  const out={list:[], note:''};
+  if(!canAct()) return out;
+  if(sel.src==='hand'){
+    const inst=S.p.hand[sel.i], c=CARDS[inst.id];
+    if(S.phase!=='main'){ out.note='Kartu di tangan hanya bisa dipakai sebelum mulai menyerang.'; return out; }
+    if(c.kind==='monster'){
+      const n=need(inst.id), why=canSummon('p',sel.i), sfxTxt = n ? ' (korbankan '+n+')' : '';
+      out.list.push({label:'Summon: Menyerang'+sfxTxt, primary:true, off:why, fn:()=>uiSummon(sel.i,'atk')});
+      out.list.push({label:'Pasang Tertutup: Bertahan'+sfxTxt, off:why, fn:()=>uiSummon(sel.i,'set')});
+    } else {
+      const label = c.kind==='spell' ? 'Pakai Kartu' : c.kind==='equip' ? 'Pasang ke Monster' : 'Pasang Jebakan (tertutup)';
+      out.list.push({label, primary:true, off:spellBlock('p',sel.i), fn:()=>uiSpell(sel.i)});
+    }
+  }
+  if(sel.src==='mon' && sel.side==='p'){
+    const m=S.p.mon[sel.i];
+    if(S.phase==='main'){
+      if(m.down) out.list.push({label:'Buka Kartu (jadi Menyerang)', primary:true, off:m.locked?'Baru dipasang giliran ini. Bisa dibuka mulai giliran berikutnya.':null, fn:()=>{ flipSummon('p',sel.i); after(); }});
+      else out.list.push({label:m.pos==='atk'?'Ubah ke Bertahan':'Ubah ke Menyerang', primary:true, off:m.attacked?'Sudah menyerang giliran ini.':(m.locked?'Baru dipanggil atau diubah giliran ini.':null), fn:()=>{ changePos('p',sel.i); after(); }});
+    } else if(S.turnNo>1){
+      if(m.down || m.pos==='def') out.note='Monster yang bertahan tidak bisa menyerang.';
+      else out.list.push({label:'Serang', primary:true, off:m.attacked?'Monster ini sudah menyerang.':null, fn:()=>uiAttack(sel.i)});
+    } else out.note='Giliran pertama belum boleh menyerang.';
+  }
+  return out;
+}
+function cardSheetHTML(sel){
+  const inst=selInst(sel); if(!inst) return '';
+  const c=CARDS[inst.id], isM=c.kind==='monster'||c.kind==='fusion';
+  let extra='';
+  if(c.kind==='fusion') extra='<p class="txt"><b>Bahan:</b> '+c.materials.map(m=>CARDS[m].name).join(' + ')+'</p>';
+  if(sel.src==='mon'){
+    extra+='<p class="txt"><b>Posisi:</b> '+posText(inst)+'</p>';
+    const eq=S[sel.side].back.filter(b=>b && b.target===inst.uid);
+    if(eq.length) extra+='<p class="txt"><b>Equip:</b> '+eq.map(cn).join(', ')+'</p>';
+  }
+  if(sel.src==='back' && inst.target){
+    const t=S[sel.side].mon.find(m=>m && m.uid===inst.target);
+    if(t) extra+='<p class="txt"><b>Dipasang ke:</b> '+cn(t)+'</p>';
+  }
+  const stats = isM ? 'Lv '+c.lv+' · ATK '+inst.atk+' · DEF '+inst.def : (inst.faceDown?'Tertutup':'');
+  const a=cardActions(sel); ui.actions=a.list;
+  const btns=a.list.map((x,n)=>'<button class="btn'+(x.primary?' primary':'')+'" data-a="act" data-n="'+n+'"'+(x.off?' disabled':'')+'>'+x.label+'</button>'+(x.off?'<div class="why">'+x.off+'</div>':'')).join('');
+  return '<div class="detail"><div class="preview">'+cardHTML(inst,{both:true})+'</div><div class="info"><span class="chip k-'+c.kind+'">'+KIND[c.kind]+'</span><h2>'+c.name+'</h2>'
+    +(stats?'<div class="stats">'+stats+'</div>':'')+'<p class="txt">'+(c.text||'')+'</p>'+extra+'</div></div>'
+    +(btns||a.note ? '<div class="actions">'+btns+(a.note?'<div class="why">'+a.note+'</div>':'')+'</div>' : '');
+}
+function fusionSheetHTML(){
+  const opts=fusionOptions('p');
+  return '<h2>Pilih monster Fusion</h2><div class="list">'+opts.map(o=>{
+    const c=CARDS[o.fuse.id];
+    return '<div class="item"><div><b>'+c.name+' · ATK '+c.atk+' · DEF '+c.def+'</b><small>Bahan: '+c.materials.map(m=>CARDS[m].name).join(' + ')+'</small></div><button class="btn sm" data-a="fuse" data-uid="'+o.fuse.uid+'">Panggil</button></div>';
+  }).join('')+'</div>';
+}
+function extraSheetHTML(){
+  const ready=new Set(fusionOptions('p').map(o=>o.fuse.uid));
+  return '<h2>Extra Deck</h2><p class="sub">Isinya monster Fusion. Untuk memanggilnya, pakai kartu Penggabungan saat semua bahannya ada di lapanganmu.</p><div class="list">'
+    +S.p.extra.map(f=>{ const c=CARDS[f.id];
+      return '<div class="item"><div><b>'+c.name+' · ATK '+c.atk+' · DEF '+c.def+'</b><small>Bahan: '+c.materials.map(m=>CARDS[m].name).join(' + ')+'</small></div><span class="tag'+(ready.has(f.uid)?' ok':'')+'">'+(ready.has(f.uid)?'Bahan siap':'Belum siap')+'</span></div>';
+    }).join('')+(S.p.extra.length?'':'<p class="sub">Extra Deck sudah kosong.</p>')+'</div>';
+}
+function levelSegHTML(){
+  return '<div class="seg">'+Object.keys(LEVELS).map(k=>'<button class="'+(ui.level===k?'on':'')+'" data-a="level" data-v="'+k+'">'+LEVELS[k].label+'</button>').join('')+'</div>'
+    +'<p class="sub lvdesc">'+LEVELS[ui.level].desc+'</p>';
+}
+function rulesListHTML(){
+  const R=RULES;
+  return '<ul class="rules">'
+    +'<li><b>Tujuan:</b> buat LP lawan jadi 0. LP awal '+R.startLP+'.</li>'
+    +'<li><b>Ambil kartu:</b> di awal kamu mendapat '+R.startHand+' kartu. Tiap giliran kamu boleh mengambil '+R.drawPerTurn+' kartu dengan mengetuk deck (di kanan bawah petak efekmu). Boleh dilewati. Giliran pertama tidak bisa ambil kartu dan belum boleh menyerang.</li>'
+    +'<li><b>Menyerang:</b> tekan Mulai Serang, lalu geser monstermu ke monster lawan. Kalau lawan tidak punya monster, geser ke area lawan. Bisa juga ketuk monster lalu pilih Serang.</li>'
+    +'<li><b>Memanggil monster:</b> 1 kali per giliran. Pilih Menyerang (kartu terlihat) atau Bertahan (dipasang tertutup, lawan tidak tahu isinya).</li>'
+    +'<li><b>Korban:</b> monster Lv 5-6 butuh 1 monster untuk dikorbankan, Lv 7 ke atas butuh 2.</li>'
+    +'<li><b>Serang monster Menyerang:</b> yang ATK-nya lebih besar menang. Selisih ATK mengurangi LP pemilik monster yang kalah.</li>'
+    +'<li><b>Serang monster Bertahan:</b> ATK lawan DEF. Kalau ATK lebih besar, monsternya hancur tanpa mengurangi LP. Kalau lebih kecil, penyerang kehilangan LP sebesar selisihnya. Monster yang bertahan tidak bisa menyerang.</li>'
+    +'<li><b>Serangan langsung:</b> kalau lawan tidak punya monster sama sekali, monstermu menyerang LP-nya.</li>'
+    +'<li><b>Petak:</b> 3 petak depan untuk monster, 3 petak belakang untuk Jebakan dan Equip. Kartu Efek biasa langsung dipakai lalu masuk Grave (kuburan).</li>'
+    +'<li><b>Fusion:</b> pakai kartu Penggabungan. Bahannya harus ada di lapanganmu, lalu monster Fusion diambil dari Extra Deck.</li></ul>';
+}
+function menuSheetHTML(){
+  const bot=!MP.on && !HS.on;
+  return '<h2>Menu</h2>'
+    +(MP.on ? '<p class="sub">Room <b>'+esc(MP.code)+'</b>. Lawan: '+esc(MP.oppName)+'.</p>' : '')
+    +(bot ? '<h2 style="font-size:20px;margin-top:14px;color:var(--muted)">Level bot</h2><div style="margin-top:8px">'+levelSegHTML()+'</div>' : '')
+    +'<h2 style="font-size:20px;margin-top:10px;color:var(--muted)">Kejadian terakhir</h2><div class="list" style="margin-top:8px"><div class="logbox">'+(ui.log.slice(-40).reverse().map(L).join('<br>')||'Belum ada kejadian.')+'</div></div>'
+    +'<h2 style="font-size:20px;margin-top:16px;color:var(--muted)">Aturan main</h2><div style="margin-top:8px">'+rulesListHTML()+'</div>'
+    +'<div class="actions">'
+    +(bot ? '<button class="btn" data-a="restart">Mulai duel baru</button>' : '')
+    +((MP.on||HS.on) && !S.winner ? '<button class="btn" data-a="surrender">Menyerah</button>' : '')
+    +((MP.on||HS.on) ? '<button class="btn ghost" data-a="leave">Keluar ke menu utama</button>' : '')
+    +'</div>';
+}
+function graveSheetHTML(side){
+  const g=S[side].gy;
+  return '<h2>Grave '+NAME[side]+'</h2><p class="sub">Kartu yang sudah terpakai atau hancur.</p><div class="list">'
+    +g.slice().reverse().map(c=>{ const d=CARDS[c.id]; return '<div class="item"><div><b>'+d.name+'</b><small>'+KIND[d.kind]+'</small></div></div>'; }).join('')
+    +(g.length?'':'<p class="sub">Masih kosong.</p>')+'</div>';
+}
+function sheetHTML(){
+  const sh=ui.sheet; if(!sh) return '';
+  let body='';
+  if(sh.type==='card') body=cardSheetHTML(sh.sel);
+  else if(sh.type==='fusion') body=fusionSheetHTML();
+  else if(sh.type==='extra') body=extraSheetHTML();
+  else if(sh.type==='menu') body=menuSheetHTML();
+  else if(sh.type==='grave') body=graveSheetHTML(sh.side);
+  if(!body){ ui.sheet=null; return ''; }
+  return '<div class="scrim" data-a="scrim"><div class="sheet">'+body+'</div></div>';
+}
+function homeHTML(){
+  return '<div class="scrim mid-c"><div class="panel"><h1>Arena<br>Kartu</h1>'
+    +'<p class="sub">Panggil monster, pasang jebakan, dan buat LP lawan jadi 0.</p>'
+    +'<h2 class="mini">Lawan Bot</h2>'+levelSegHTML()
+    +'<button class="btn primary big" data-a="start">Main lawan Bot</button>'
+    +'<h2 class="mini">Lawan teman</h2>'
+    +'<button class="btn big" data-a="mode-hs">2 pemain, 1 HP gantian</button>'
+    +'<button class="btn big" data-a="mode-online">Beda HP lewat WiFi / hotspot</button>'
+    +'<p class="sub">Aturan lengkap ada di tombol Menu kapan saja.</p></div></div>';
+}
+function onlineHTML(){
+  const saved=savedRoom(), canResume = saved && (LAN.savedRole()!=='h' || ui.hostAlive);
+  return '<div class="scrim mid-c"><div class="panel"><h2>Beda HP</h2>'
+    +'<p class="sub">Tanpa internet. Satu HP menyalakan <b>hotspot</b> dan membuat room (jadi host). HP satunya tersambung ke hotspot itu lewat WiFi, lalu gabung memakai IP dan kode room dari HP host.</p>'
+    +(ui.warn ? '<p class="sub warn">'+esc(ui.warn)+'</p>' : '')
+    +'<label class="fld"><span>Nama kamu</span><input id="nick" maxlength="14" autocomplete="off" placeholder="Pemain" value="'+esc(ui.nick)+'"></label>'
+    +'<button class="btn primary big" data-a="online-create"'+(ui.busy?' disabled':'')+'>Buat room (jadi host)</button>'
+    +'<h2 class="mini">Atau gabung ke host</h2>'
+    +'<label class="fld"><span>Alamat IP host (tampil di HP host)</span><input id="ip" maxlength="15" autocomplete="off" autocapitalize="off" placeholder="192.168.43.1" value="'+esc(ui.ip)+'"></label>'
+    +'<label class="fld"><span>Kode room</span><input id="code" maxlength="4" autocapitalize="characters" autocomplete="off" placeholder="ABCD" value="'+esc(ui.code)+'"></label>'
+    +'<button class="btn big" data-a="online-join"'+(ui.busy?' disabled':'')+'>Gabung</button>'
+    +(canResume ? '<button class="btn big ghost" data-a="online-resume"'+(ui.busy?' disabled':'')+'>Lanjutkan room '+esc(saved)+'</button>' : '')
+    +(ui.busy ? '<p class="sub">Menghubungkan...</p>' : '')
+    +(ui.err ? '<p class="sub err">'+esc(ui.err)+'</p>' : '')
+    +'<button class="btn big ghost" data-a="home">Kembali</button></div></div>';
+}
+function lobbyHTML(){
+  const ips=ui.hostIps||[], main=ips[0], rest=ips.slice(1);
+  return '<div class="scrim mid-c"><div class="panel"><h2>Menunggu lawan</h2>'
+    +'<p class="sub">1) Nyalakan <b>hotspot</b> di HP ini. 2) Di HP temanmu: sambungkan WiFi ke hotspot ini, buka game, pilih Beda HP. 3) Suruh dia mengisi IP dan kode di bawah, lalu Gabung.</p>'
+    +'<p class="lbl">Alamat IP host</p>'
+    +(main ? '<div class="ipbig">'+esc(main.ip)+'</div>' : '<p class="sub warn">Belum ada alamat jaringan. Nyalakan hotspot dulu, alamatnya akan muncul sendiri.</p>')
+    +(rest.length ? '<p class="sub">Kalau temanmu tidak bisa tersambung, coba alamat lain: '+rest.map(x=>esc(x.ip)).join(', ')+'</p>' : '')
+    +'<p class="lbl">Kode room</p>'
+    +'<div class="codebig">'+esc(MP.code)+'</div>'
+    +'<button class="btn big" data-a="copy-code">'+(ui.copied?'Tersalin':'Salin kode')+'</button>'
+    +'<button class="btn big ghost" data-a="lobby-cancel">Batalkan room</button></div></div>';
+}
+function coverHTML(){
+  const n=esc(HS.names[HS.seat-1]);
+  return '<div class="scrim mid-c solid"><div class="panel"><h2>Giliran '+n+'</h2>'
+    +'<p class="sub">Serahkan HP ke '+n+'. Pemain lain jangan mengintip kartu di tangan.</p>'
+    +'<button class="btn primary big" data-a="hs-ready">Saya siap</button></div></div>';
+}
+function winHTML(){
+  let good, title;
+  if(HS.on){ good=true; title=HS.names[(S.winner==='p' ? HS.seat : 3-HS.seat)-1]+' menang!'; }
+  else { good=S.winner==='p'; title=good ? 'Kamu menang!' : 'Kamu kalah'; }
+  let btns;
+  if(MP.on) btns = MP.role==='h'
+    ? '<button class="btn primary big" data-a="restart">Main lagi</button><button class="btn big ghost" data-a="leave">Keluar</button>'
+    : '<p class="sub">Menunggu '+esc(MP.oppName)+' memulai duel baru.</p><button class="btn big ghost" data-a="leave">Keluar</button>';
+  else if(HS.on) btns='<button class="btn primary big" data-a="restart">Duel lagi</button><button class="btn big ghost" data-a="leave">Ke menu utama</button>';
+  else btns='<button class="btn primary big" data-a="restart">Duel lagi</button>';
+  return '<div class="scrim mid-c"><div class="panel"><h2 style="color:'+(good?'var(--ok)':'var(--danger)')+'">'+esc(title)+'</h2>'
+    +'<p class="sub">'+L(ui.log[ui.log.length-1]||'')+'</p>'+btns+'</div></div>';
+}
+function overlayHTML(){
+  if(!ui.started){
+    if(ui.screen==='online') return onlineHTML();
+    if(ui.screen==='lobby') return lobbyHTML();
+    return homeHTML();
+  }
+  if(HS.on && HS.cover && !S.winner) return coverHTML();
+  if(S.winner) return winHTML();
+  return '';
+}
+function flushDeltas(){
+  ui.deltas.splice(0).forEach(d=>{
+    const box=document.querySelector('[data-lpbox="'+d.side+'"] .lp');
+    if(box) box.insertAdjacentHTML('beforeend','<span class="delta '+(d.v<0?'neg':'pos')+'">'+(d.v>0?'+':'')+d.v+'</span>');
+  });
+}
+function render(){
+  const app=$('#app'); if(!app) return;
+  const old=app.querySelector('.hand'), sl=old?old.scrollLeft:0;
+  const last=ui.log.length?L(ui.log[ui.log.length-1]):'Siap duel.';
+  app.innerHTML='<div class="app">'+barHTML('b')+'<div class="board">'+rowHTML('b','b')+rowHTML('b','m')+midHTML()+rowHTML('p','m')+rowHTML('p','b')+'</div>'
+    +barHTML('p')+'<button class="ticker" data-a="menu">'+last+'</button>'+handHTML()+'</div>'+sheetHTML()+overlayHTML()
+    +(ui.net ? '<div class="net" data-a="netx" role="button" tabindex="0">'+esc(ui.net)+' (ketuk untuk menutup)</div>' : '');
+  const h=app.querySelector('.hand'); if(h) h.scrollLeft = ui.scrollEnd ? h.scrollWidth : sl;
+  ui.scrollEnd=false;
+  flushDeltas();
+}
+
+/* ---- aksi pemain ---- */
+function after(){ ui.sheet=null; ui.sel=null; sync(); render(); }
+function playerDraw(){
+  if(!canDraw()) return;
+  S.drawn=true;
+  draw('p', RULES.drawPerTurn);
+  const c=S.p.hand[S.p.hand.length-1];
+  log('Kamu mengambil '+(c?cn(c):'1 kartu')+'.');
+  ui.scrollEnd=true; sync(); render();
+}
+function startPick(prompt, side, valid, n, done){ ui.sheet=null; ui.pick={prompt, side, valid, need:n, chosen:[], done}; render(); }
+function uiSummon(hi, mode){
+  const n=need(S.p.hand[hi].id);
+  if(n===0){ doSummon('p',hi,[],mode); return after(); }
+  startPick('Pilih '+n+' monster yang mau dikorbankan','p',monIdx('p'),n,idx=>{ doSummon('p',hi,idx,mode); after(); });
+}
+function uiSpell(hi){
+  const c=CARDS[S.p.hand[hi].id];
+  if(c.kind==='spell' && c.effect.destroy) return startPick('Pilih monster lawan yang mau dihancurkan','b',monIdx('b'),1,a=>{ playSpell('p',hi,a[0]); after(); });
+  if(c.kind==='spell' && c.effect.fusion){ ui.sheet={type:'fusion', hi}; return render(); }
+  if(c.kind==='equip') return startPick('Pilih monstermu yang mau diperkuat','p',monIdx('p'),1,a=>{ playSpell('p',hi,a[0]); after(); });
+  playSpell('p',hi); after();
+}
+function uiAttack(i){
+  const foes=monIdx('b');
+  if(!foes.length){ attack('p',i,'direct'); return after(); }
+  startPick('Pilih monster lawan yang mau diserang','b',foes,1,a=>{ attack('p',i,a[0]); after(); });
+}
+function tapZone(key){
+  const [side,type,i0]=key.split('-'), i=+i0;
+  if(ui.pick){
+    const p=ui.pick;
+    if(p.side===side && type==='m' && p.valid.includes(i)){
+      sfx('tap');
+      const k=p.chosen.indexOf(i); if(k>=0) p.chosen.splice(k,1); else p.chosen.push(i);
+      if(p.chosen.length===p.need){ ui.pick=null; p.done(p.chosen.slice()); } else render();
+    }
+    return;
+  }
+  const inst = type==='m' ? S[side].mon[i] : S[side].back[i];
+  if(!inst || (side===BOT && (inst.faceDown || inst.down))) return;
+  sfx('tap');
+  ui.sheet={type:'card', sel:{src:type==='m'?'mon':'back', side, i}}; render();
+}
+function beginDuel(){
+  if(MP.on) mpLeave();
+  HS.on=false; HS.cover=false; NAME.p='Kamu'; NAME.b='Bot'; ui.net='';
+  gen++; ui.sel=null; ui.sheet=null; ui.pick=null; ui.log=[]; ui.deltas=[];
+  newGame(); ui.started=true;
+  const first=Math.random()<0.5?'p':'b';
+  log(first==='p'?'Lempar koin: kamu jalan duluan.':'Lempar koin: Bot jalan duluan.');
+  startTurn(first); render();
+  if(first===BOT && !HEADLESS) botTurn(BOT);
+}
+function handle(d, e){
+  const a=d.a;
+  if(a==='scrim'){ if(e.target===e.currentTarget){ ui.sheet=null; render(); } return; }
+  if(a==='level'){ ui.level=d.v; sfx('tap'); return render(); }
+  if(a==='sound'){ SFX.on=!SFX.on; try{ localStorage.setItem('arena-mute', SFX.on?'0':'1'); }catch(x){} sfx('tap'); return render(); }
+  if(a==='start'){ sfx('tap'); return beginDuel(); }
+  if(a==='restart'){
+    sfx('tap');
+    if(MP.on){ if(MP.role==='h' && !MP.rm) mpRematch(); return; }
+    return HS.on ? beginHotseat() : beginDuel();
+  }
+  if(a==='mode-hs'){ sfx('tap'); return beginHotseat(); }
+  if(a==='mode-online'){ sfx('tap'); ui.screen='online'; ui.err=''; ui.warn=''; render(); checkOnlineAccess(); lanEnter(); return; }
+  if(a==='online-create'){ sfx('tap'); return mpCreate(); }
+  if(a==='online-join'){ sfx('tap'); return mpJoin(ui.code); }
+  if(a==='online-resume'){ sfx('tap'); return mpJoin(savedRoom(), true); }
+  if(a==='lobby-cancel'){ sfx('tap'); mpLeave(); ui.screen='online'; return render(); }
+  if(a==='copy-code') return copyCode();
+  if(a==='hs-ready'){ sfx('tap'); HS.cover=false; return render(); }
+  if(a==='home' || a==='leave'){ sfx('tap'); return leaveAll(); }
+  if(a==='netx'){ ui.net=''; return render(); }
+  if(a==='menu'){ sfx('tap'); ui.sheet={type:'menu'}; return render(); }
+  if(a==='extra'){ if(ui.started){ sfx('tap'); ui.sheet={type:'extra'}; render(); } return; }
+  if(a==='grave'){ if(ui.started){ sfx('tap'); ui.sheet={type:'grave', side:d.side}; render(); } return; }
+  if(!ui.started || S.winner) return;
+  if(a==='deck'){ if(!ui.pick) playerDraw(); return; }
+  if(a==='cancel'){ ui.pick=null; return render(); }
+  if(a==='surrender'){
+    if(MP.on || HS.on){ ui.sheet=null; ui.pick=null; win('b', NAME.p+' menyerah.'); sync(); render(); }
+    return;
+  }
+  if(a==='zone') return tapZone(d.key);
+  if(ui.pick) return;
+  if(a==='hand'){ if(canAct()){ sfx('tap'); ui.sheet={type:'card', sel:{src:'hand', i:+d.i}}; render(); } return; }
+  if(a==='battle'){ if(canAct() && S.phase==='main' && S.turnNo>1){ sfx('tap'); S.phase='battle'; sync(); render(); } return; }
+  if(a==='end'){ if(canAct()){ sfx('tap'); endTurn(); } return; }
+  if(a==='act'){ const x=ui.actions[+d.n]; if(x && !x.off) x.fn(); return; }
+  if(a==='fuse'){ const hi=ui.sheet && ui.sheet.hi; ui.sheet=null; playSpell('p',hi,+d.uid); return after(); }
+}
+document.addEventListener('click', e=>{ if(ui.noClick) return; const t=e.target.closest('[data-a]'); if(t) handle(t.dataset, {target:e.target, currentTarget:t}); });
+
+/* ---- serang dengan menggeser monster ke target ---- */
+const drag={armed:false, moved:false, ghost:null, src:null, i:-1, sx:0, sy:0, over:null};
+function clearDrag(){
+  document.querySelectorAll('.drop,.over,.hot,.dragging').forEach(el=>el.classList.remove('drop','over','hot','dragging'));
+  if(drag.ghost){ drag.ghost.remove(); drag.ghost=null; }
+  drag.over=null; drag.armed=false; drag.moved=false;
+}
+document.addEventListener('pointerdown', e=>{
+  drag.armed=false;
+  const z=e.target.closest && e.target.closest('.zone.ready');
+  if(!z || !canAct() || S.phase!=='battle' || ui.pick || ui.sheet) return;
+  const p=z.dataset.key.split('-'); if(p[0]!=='p' || p[1]!=='m') return;
+  drag.armed=true; drag.moved=false; drag.src=z; drag.i=+p[2]; drag.sx=e.clientX; drag.sy=e.clientY;
+});
+document.addEventListener('pointermove', e=>{
+  if(!drag.armed) return;
+  if(!drag.moved){
+    if(Math.hypot(e.clientX-drag.sx, e.clientY-drag.sy)<10) return;
+    drag.moved=true; sfx('tap');
+    const r=drag.src.getBoundingClientRect(), g=document.createElement('div');
+    g.className='dragghost'; g.style.width=r.width+'px'; g.style.height=r.height+'px'; g.innerHTML=drag.src.innerHTML;
+    document.body.appendChild(g); drag.ghost=g; drag.src.classList.add('dragging');
+    const foes=monIdx('b');
+    if(foes.length) foes.forEach(k=>{ const el=document.querySelector('.zone[data-key="b-m-'+k+'"]'); if(el) el.classList.add('drop'); });
+    else { document.querySelectorAll('.board .row').forEach((row,k)=>{ if(k<2) row.classList.add('hot'); }); const fb=document.querySelector('.bar.foe'); if(fb) fb.classList.add('hot'); }
+  }
+  drag.ghost.style.left=e.clientX+'px'; drag.ghost.style.top=e.clientY+'px';
+  const el=document.elementFromPoint(e.clientX, e.clientY), z=el && el.closest ? el.closest('.zone.drop') : null;
+  if(z!==drag.over){ if(drag.over) drag.over.classList.remove('over'); if(z) z.classList.add('over'); drag.over=z; }
+});
+document.addEventListener('pointerup', e=>{
+  if(!drag.armed) return;
+  const moved=drag.moved, i=drag.i;
+  if(!moved){ drag.armed=false; return; }
+  const el=document.elementFromPoint(e.clientX, e.clientY), z=el && el.closest ? el.closest('.zone.drop') : null;
+  const foes=monIdx('b'), mid=document.querySelector('.mid'), midTop=mid ? mid.getBoundingClientRect().top : 0;
+  let tgt=null;
+  if(z) tgt=+z.dataset.key.split('-')[2];
+  else if(!foes.length && e.clientY<midTop) tgt='direct';
+  clearDrag();
+  ui.noClick=true; setTimeout(()=>{ ui.noClick=false; }, 350);
+  if(tgt!==null && canAct() && S.phase==='battle' && canAttack(S.p.mon[i])){ attack('p', i, tgt); ui.sheet=null; sync(); }
+  render();
+});
+document.addEventListener('pointercancel', ()=>{ if(drag.armed){ clearDrag(); render(); } });
+document.addEventListener('keydown', e=>{ if(e.key==='Enter' || e.key===' '){ const t=e.target.closest && e.target.closest('[data-a][role="button"]'); if(t){ e.preventDefault(); t.click(); } } });
+
+/* =====================================================================
+   MODE LAWAN TEMAN
+   Online: satu dokumen "duels/KODE" di database bersama berisi seluruh isi permainan.
+   Hanya pemain yang sedang giliran yang menulis, pemain lain membaca lewat onSnapshot.
+   Isi tangan dan kartu tertutup lawan ikut tersimpan di dokumen itu (tidak ditampilkan),
+   jadi cocok untuk main santai dengan teman, bukan untuk turnamen.
+   ===================================================================== */
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')), ms))]);
+let _db=null, _user=null;
+async function cap(name){
+  try{ if(window.claude && window.claude.use) return await withTimeout(window.claude.use(name), 12000); }catch(e){}
+  return null;
+}
+async function getDb(){ if(!_db) _db=await cap('db'); return _db; }
+async function getUser(){ if(!_user) _user=await cap('user'); return _user; }
+async function myId(){
+  const u=await getUser(); let id=null;
+  try{ id = u && u.id ? await u.id() : null; }catch(e){}
+  if(id) return id;
+  try{ id=localStorage.getItem('arena-uid'); if(!id){ id='l_'+Math.random().toString(36).slice(2,12); localStorage.setItem('arena-uid',id); } }catch(e){}
+  return id || ('t_'+Math.random().toString(36).slice(2,12));
+}
+const cleanName = s => String(s||'').replace(/[-\u0000-\u001f<>]/g,'').slice(0,14);
+const myName = () => cleanName(ui.nick).trim() || 'Pemain';
+const savedRoom = () => { try{ return localStorage.getItem('arena-room')||''; }catch(e){ return ''; } };
+try{ ui.nick=cleanName(localStorage.getItem('arena-nick')||''); }catch(e){}
+const genCode = () => { const a='ABCDEFGHJKLMNPQRSTUVWXYZ'; let c=''; for(let i=0;i<4;i++) c+=a[Math.floor(Math.random()*a.length)]; return c; };
+function niceErr(e){
+  const c=e&&e.code, m=(e&&e.message)||'';
+  if(m==='nodb') return 'Mode beda HP hanya jalan di aplikasi Android (APK), tidak di browser.';
+  if(m==='timeout') return 'Tidak bisa tersambung ke HP host. Pastikan hotspot host menyala, HP ini tersambung ke hotspot itu, dan alamat IP-nya benar.';
+  if(c==='invalid_argument') return 'Kamu belum punya izin untuk main online. Minta pemilik game memberi izin Contributor atau Editor lewat tombol Share.';
+  if(c==='quota_exceeded') return 'Penyimpanan game penuh. Minta pemilik game menghapus room lama.';
+  if(c==='revoked' || c==='not_granted') return 'Akses ke game ini dicabut atau belum diberikan.';
+  return m || 'Terjadi kesalahan. Coba lagi.';
+}
+async function checkOnlineAccess(){
+  try{
+    const db=await getDb();
+    if(!db) ui.warn='Mode beda HP hanya jalan di aplikasi Android (APK), tidak di browser.';
+    else{
+      const u=await getUser(), can = u && u.can ? await u.can('data.write') : null;
+      if(can===false) ui.warn='Akunmu hanya punya izin lihat. Minta pemilik game membuka Share dan memberi izin Contributor atau Editor.';
+    }
+  }catch(e){}
+  if(ui.screen==='online' && !ui.started) render();
+}
+
+/* sudut pandang: lokal selalu p = kamu, b = lawan. Di dokumen: h = pembuat room, g = tamu. */
+function toCanon(s, role){
+  const o = role==='h' ? 'g' : 'h';
+  const c = {cur:s.cur ? (s.cur==='p'?role:o) : null, phase:s.phase, turnNo:s.turnNo, drawn:s.drawn, winner:s.winner ? (s.winner==='p'?role:o) : null};
+  c[role]=s.p; c[o]=s.b; return c;
+}
+function fromCanon(c, role){
+  const o = role==='h' ? 'g' : 'h';
+  return {p:c[role], b:c[o], cur:c.cur===role?'p':'b', phase:c.phase, turnNo:c.turnNo, drawn:c.drawn, winner:c.winner ? (c.winner===role?'p':'b') : null};
+}
+const logToNeutral = (m, role) => { const a = role==='h' ? [TOK.H,TOK.G] : [TOK.G,TOK.H]; return m.split(TOK.P).join(a[0]).split(TOK.B).join(a[1]); };
+const logFromNeutral = (m, role) => { const a = role==='h' ? [TOK.P,TOK.B] : [TOK.B,TOK.P]; return m.split(TOK.H).join(a[0]).split(TOK.G).join(a[1]); };
+
+function buildInitial(){
+  const keep={S, log:ui.log, dl:ui.deltas, fx:MP.fx, np:NAME.p, nb:NAME.b};
+  NAME.p=TOK.P; NAME.b=TOK.B; ui.log=[]; ui.deltas=[]; MP.fx=[];
+  newGame();
+  const first=Math.random()<0.5 ? 'p' : 'b';
+  log((first==='p'?TOK.P:TOK.B)+' jalan duluan (lempar koin).');
+  startTurn(first);
+  const out={state:toCanon(S,'h'), log:ui.log.map(m=>logToNeutral(m,'h'))};
+  S=keep.S; ui.log=keep.log; ui.deltas=keep.dl; MP.fx=keep.fx; NAME.p=keep.np; NAME.b=keep.nb;
+  return out;
+}
+function mpAttach(ref, code, role){
+  if(MP.unsub){ try{ MP.unsub(); }catch(e){} }
+  MP.on=true; MP.ref=ref; MP.code=code; MP.role=role; MP.rev=0; MP.fx=[]; MP.q=Promise.resolve(); MP.rm=false; MP.oppName='Lawan';
+  NAME.p=TOK.P; NAME.b=TOK.B;
+  try{ localStorage.setItem('arena-room', code); }catch(e){}
+  try{ LAN.remember(role); }catch(e){}
+  MP.unsub=ref.onSnapshot(mpOnSnap, e=>{ ui.net='Koneksi ke room terputus. Kembali ke menu utama lalu pilih Lanjutkan room.'; render(); });
+}
+function playFx(list){
+  list.slice(0,14).forEach((n,i)=>{ const m = n==='win' ? 'lose' : n==='lose' ? 'win' : n; setTimeout(()=>playRaw(m), i*150); });
+}
+function mpOnSnap(snap){
+  if(!MP.on) return;
+  if(!snap.exists){
+    if(ui.started || ui.screen==='lobby'){ ui.net='Room tidak ditemukan atau sudah dihapus.'; render(); }
+    return;
+  }
+  const d=snap.data(), role=MP.role, od = role==='h' ? d.guest : d.host;
+  if(od && od.name) MP.oppName = cleanName(od.name) || 'Lawan';
+  if(d.left && d.left!==role) ui.net='Lawan meninggalkan room.';
+  if(d.status==='lobby'){ if(!ui.started){ ui.screen='lobby'; render(); } return; }
+  if(d.status!=='playing' || typeof d.state!=='string') return;
+  if(ui.started && d.rev<=MP.rev){ if(d.left) render(); return; }
+  let c; try{ c=JSON.parse(d.state); }catch(e){ return; }
+  const prevCur = ui.started ? S.cur : null;
+  S=fromCanon(c, role); MP.rev=d.rev; MP.rm=false;
+  ui.log=(d.log||[]).map(m=>logFromNeutral(String(m),role));
+  if(ui.sheet && ui.sheet.type==='card') ui.sheet=null;
+  ui.pick=null; ui.started=true; ui.screen='';
+  if(d.by && d.by!==role){
+    (d.dl||[]).forEach(x=>ui.deltas.push({side:x.s===role?'p':'b', v:x.v}));
+    playFx(d.fx||[]);
+    if(S.cur==='p' && prevCur!=='p' && !S.winner) setTimeout(()=>playRaw('turn'), 450);
+  } else if(prevCur===null) playRaw('turn');
+  render();
+}
+function mpPush(){
+  if(!MP.on || !MP.ref) return;
+  MP.rev++;
+  const role=MP.role, opp = role==='h' ? 'g' : 'h', ref=MP.ref;
+  const payload={rev:MP.rev, by:role, state:JSON.stringify(toCanon(S,role)), log:ui.log.slice(-60).map(m=>logToNeutral(m,role)),
+    fx:MP.fx.splice(0).slice(0,14), dl:ui.deltas.map(x=>({s:x.side==='p'?role:opp, v:x.v})), ts:Date.now()};
+  MP.q=MP.q.then(()=>withTimeout(ref.update(payload), 12000)).catch(e=>{ ui.net='Langkahmu belum terkirim. '+niceErr(e); render(); });
+}
+function sync(){ if(MP.on) mpPush(); }
+
+async function mpCreate(){
+  if(ui.busy) return;
+  ui.busy=true; ui.err=''; render();
+  try{
+    await LAN.prepareHost(false);
+    const db=await getDb(); if(!db) throw new Error('nodb');
+    const me=await myId(); let code=null, ref=null;
+    for(let i=0;i<6 && !code;i++){
+      const c=genCode(), r=db.doc('duels/'+c), snap=await withTimeout(r.get(), 10000);
+      if(!snap.exists){ code=c; ref=r; }
+    }
+    if(!code) throw new Error('Gagal membuat kode room. Coba lagi.');
+    await withTimeout(ref.set({code, status:'lobby', host:{id:me, name:myName()}, guest:null, rev:0, ts:Date.now()}), 10000);
+    mpAttach(ref, code, 'h'); ui.screen='lobby';
+    try{ ui.hostIps=await LAN.ips(); }catch(e){}
+  }catch(e){ ui.err=niceErr(e); }
+  ui.busy=false; render();
+}
+async function mpJoin(codeRaw, resume){
+  if(ui.busy) return;
+  const code=String(codeRaw||'').toUpperCase().replace(/[^A-Z]/g,'');
+  if(code.length!==4){ ui.err='Kode room terdiri dari 4 huruf.'; return render(); }
+  ui.busy=true; ui.err=''; render();
+  try{
+    if(resume && LAN.savedRole()==='h') await LAN.prepareHost(true); else await LAN.prepareJoin(resume ? LAN.savedIp() : ui.ip);
+    const db=await getDb(); if(!db) throw new Error('nodb');
+    const me=await myId(), ref=db.doc('duels/'+code), snap=await withTimeout(ref.get(), 10000);
+    if(!snap.exists) throw new Error('Kode room tidak ditemukan. Cek lagi hurufnya.');
+    const d=snap.data();
+    if(d.left) throw new Error('Room itu sudah ditutup.');
+    if(d.host && d.host.id===me){ mpAttach(ref, code, 'h'); ui.screen = d.status==='lobby' ? 'lobby' : ''; }
+    else if(d.guest && d.guest.id===me){ mpAttach(ref, code, 'g'); }
+    else if(d.guest) throw new Error('Room itu sudah penuh.');
+    else{
+      let got=true; try{ const r=await ref.acquire({holder:me, ttlMs:8000}); got=r.acquired; }catch(e){}
+      if(!got) throw new Error('Ada orang lain yang sedang masuk ke room itu. Coba lagi sebentar.');
+      const again=await withTimeout(ref.get(), 10000);
+      if(again.exists && again.data().guest) throw new Error('Room itu sudah penuh.');
+      const init=buildInitial();
+      await withTimeout(ref.update({guest:{id:me, name:myName()}, status:'playing', rev:1, by:'g',
+        state:JSON.stringify(init.state), log:init.log, fx:[], dl:[], ts:Date.now()}), 10000);
+      mpAttach(ref, code, 'g');
+    }
+  }catch(e){ ui.err=niceErr(e); }
+  ui.busy=false; render();
+}
+function mpRematch(){
+  if(!MP.on || MP.role!=='h' || !MP.ref) return;
+  MP.rm=true;
+  const init=buildInitial(), ref=MP.ref;
+  const payload={rev:MP.rev+1, by:'h', state:JSON.stringify(init.state), log:init.log, fx:[], dl:[], ts:Date.now()};
+  MP.q=MP.q.then(()=>withTimeout(ref.update(payload), 12000)).catch(e=>{ MP.rm=false; ui.net='Gagal memulai ulang. '+niceErr(e); render(); });
+}
+function mpLeave(){
+  const ref=MP.ref, role=MP.role, inLobby=!ui.started;
+  try{ if(MP.unsub) MP.unsub(); }catch(e){}
+  if(ref){
+    try{
+      if(inLobby && role==='h') ref.delete().catch(()=>{});
+      else ref.update({left:role}).catch(()=>{});
+    }catch(e){}
+  }
+  MP.on=false; MP.ref=null; MP.unsub=null; MP.code=null; MP.rev=0; MP.fx=[]; MP.q=Promise.resolve(); MP.rm=false;
+  try{ localStorage.removeItem('arena-room'); }catch(e){}
+  NAME.p='Kamu'; NAME.b='Bot';
+}
+function leaveAll(){
+  if(MP.on) mpLeave();
+  LAN.stopHostSoon(()=>MP.on);
+  HS.on=false; HS.cover=false; NAME.p='Kamu'; NAME.b='Bot';
+  gen++; ui.started=false; ui.screen='home'; ui.sheet=null; ui.pick=null; ui.net=''; ui.err=''; ui.log=[]; ui.deltas=[];
+  newGame(); render();
+}
+function copyCode(){
+  const done=()=>{ ui.copied=true; render(); setTimeout(()=>{ ui.copied=false; if(ui.screen==='lobby' && !ui.started) render(); }, 1500); };
+  try{ navigator.clipboard.writeText(MP.code||'').then(done, ()=>{}); }catch(e){}
+}
+
+/* ---- 2 pemain, 1 HP: S.p selalu pemain yang sedang giliran, lalu ditukar tiap ganti giliran ---- */
+function beginHotseat(){
+  if(MP.on) mpLeave();
+  gen++; ui.sel=null; ui.sheet=null; ui.pick=null; ui.log=[]; ui.deltas=[]; ui.net='';
+  HS.on=true; HS.seat=Math.random()<0.5 ? 1 : 2; HS.cover=true;
+  NAME.p=HS.names[HS.seat-1]; NAME.b=HS.names[2-HS.seat];
+  newGame(); ui.started=true;
+  log('Lempar koin: '+NAME.p+' jalan duluan.');
+  startTurn('p'); render();
+}
+function hsSwap(){
+  const t=S.p; S.p=S.b; S.b=t; S.cur='p';
+  HS.seat = HS.seat===1 ? 2 : 1;
+  NAME.p=HS.names[HS.seat-1]; NAME.b=HS.names[2-HS.seat];
+  HS.cover=true; ui.sheet=null; ui.pick=null; render();
+}
+document.addEventListener('input', e=>{
+  const t=e.target; if(!t || !t.id) return;
+  if(t.id==='nick'){ ui.nick=cleanName(t.value); try{ localStorage.setItem('arena-nick', ui.nick); }catch(x){} }
+  if(t.id==='ip'){ const v=t.value.replace(/,/g,'.').replace(/[^0-9.]/g,'').slice(0,15); if(v!==t.value) t.value=v; ui.ip=v; ui.ipTouched=true; }
+  if(t.id==='code'){ const v=t.value.toUpperCase().replace(/[^A-Z]/g,'').slice(0,4); if(v!==t.value) t.value=v; ui.code=v; }
+});
+
+/* ---- pembantu layar beda HP ---- */
+async function lanEnter(){
+  if(!LAN.native) return;
+  try{
+    const r = await Promise.all([LAN.gateway(), LAN.hostRunning()]);
+    ui.hostAlive = r[1];
+    if(!ui.ipTouched){ const ip = r[0] || LAN.savedIp() || ''; if(ip) ui.ip = ip; }
+    if(ui.screen==='online' && !ui.started) render();
+  }catch(e){}
+}
+setInterval(async ()=>{
+  if(!LAN.native || ui.screen!=='lobby' || ui.started || !MP.on || MP.role!=='h') return;
+  try{
+    const ips = await LAN.ips();
+    if(JSON.stringify(ips)!==JSON.stringify(ui.hostIps)){ ui.hostIps=ips; if(ui.screen==='lobby' && !ui.started) render(); }
+  }catch(e){}
+}, 2500);
+
+newGame(); render();
+</script>
+</body>
+</html>
